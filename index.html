@@ -9,30 +9,21 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark">Φ</span>
-      <div><strong>Laboratório de Fotometria</strong><small>da luz ao número</small></div>
+      <span class="brand-mark">A1</span>
+      <div><strong>Sistema fotométrico</strong><small>AST-202-3 (2026.2) - Felipe Almeida-Fernandes</small></div>
     </div>
     <nav class="stages" aria-label="Modo da atividade">
       <button class="stage active" data-mode="components"><b>◆</b> Componentes</button>
       <button class="stage" data-mode="real"><b>★</b> Sistema real</button>
     </nav>
+    <div class="calibration-selector" aria-label="Sistema fotométrico">
+      <span>Calibração</span>
+      <div class="axis-toggle"><button class="active" data-photometric-system="AB">AB</button><button data-photometric-system="Vega">Vega</button></div>
+    </div>
     <button class="ghost" id="resetBtn">Recomeçar</button>
   </header>
 
   <main>
-    <section class="hero">
-      <div>
-        <p class="eyebrow">BANCADA INTERATIVA · SISTEMA AB</p>
-        <h1>O que um filtro realmente <em>mede?</em></h1>
-        <p>Construa o caminho óptico, veja quais fótons sobrevivem e transforme um espectro em uma magnitude.</p>
-      </div>
-      <aside class="mission">
-        <span id="stageLabel">MODO COMPONENTES</span>
-        <strong id="stageTitle">Construa o caminho óptico</strong>
-        <p id="stagePrompt">Ative atmosfera, instrumento e detector para compor a transmissão total.</p>
-      </aside>
-    </section>
-
     <section class="workspace">
       <aside class="controls">
         <article class="panel">
@@ -74,6 +65,21 @@
           </div>
         </article>
 
+        <aside class="mission" aria-live="polite">
+          <span id="stageLabel">MODO COMPONENTES</span>
+          <strong id="stageTitle">Construa o caminho óptico</strong>
+          <p id="stagePrompt">Ative atmosfera, instrumento e detector para compor a transmissão total.</p>
+        </aside>
+
+        <article class="panel axis-range-panel">
+          <div class="panel-title"><span class="num">↔</span><div><h2>Intervalo dos gráficos</h2><p>Limites compartilhados do eixo x</p></div></div>
+          <div class="two-col">
+            <label>λ mínimo (nm)<input id="axisMin" type="number" min="100" max="2999" step="1" value="200"></label>
+            <label>λ máximo (nm)<input id="axisMax" type="number" min="101" max="3000" step="1" value="1200"></label>
+          </div>
+          <p class="hint" id="axisRangeHint">Faixa disponível: 100–3000 nm.</p>
+        </article>
+
         <article class="panel optical active-card" id="filterControlsCard" data-component="filter">
           <div class="panel-title"><span class="num">B</span><div><h2>Filtro</h2><p>Seleção da banda</p></div><label class="switch"><input type="checkbox" checked disabled><i></i></label></div>
           <select id="filterShape">
@@ -92,6 +98,7 @@
           <div class="panel-title"><span class="num">C</span><div><h2>Atmosfera</h2><p>Absorção terrestre</p></div><label class="switch"><input id="atmosphereEnabled" type="checkbox"><i></i></label></div>
           <div class="component-body">
             <select id="atmosphereShape"><option value="atmospheric">Modelo atmosférico</option><option value="rect">Retangular</option><option value="trapezoid">Trapezoidal</option><option value="triangle">Triangular</option><option value="file">Curva carregada</option></select>
+            <button class="example-curve-btn" id="loadRubinAtmosphere">Usar atmosfera real Rubin · X = 1,2</button>
             <div id="atmosphereParams"></div>
             <label class="file-btn small" id="atmoFileLabel" hidden>Carregar curva<input id="atmosphereFile" type="file" accept=".csv,.txt,.dat"></label>
           </div>
@@ -101,6 +108,7 @@
           <div class="panel-title"><span class="num">D</span><div><h2>Instrumento</h2><p>Óptica e espelhos</p></div><label class="switch"><input id="instrumentEnabled" type="checkbox"><i></i></label></div>
           <div class="component-body">
             <select id="instrumentShape"><option value="smooth">Óptica suave</option><option value="rect">Retangular</option><option value="trapezoid">Trapezoidal</option><option value="triangle">Triangular</option><option value="file">Curva carregada</option></select>
+            <button class="example-curve-btn" id="loadRubinInstrument">Usar óptica real Rubin</button>
             <div id="instrumentParams"></div>
             <label class="file-btn small" id="instFileLabel" hidden>Carregar curva<input id="instrumentFile" type="file" accept=".csv,.txt,.dat"></label>
           </div>
@@ -110,6 +118,7 @@
           <div class="panel-title"><span class="num">E</span><div><h2>Detector</h2><p>Eficiência quântica</p></div><label class="switch"><input id="detectorEnabled" type="checkbox"><i></i></label></div>
           <div class="component-body">
             <select id="detectorShape"><option value="ccd">CCD idealizado</option><option value="rect">Retangular</option><option value="trapezoid">Trapezoidal</option><option value="triangle">Triangular</option><option value="file">Curva carregada</option></select>
+            <button class="example-curve-btn" id="loadRubinDetector">Usar detector real LSSTCam</button>
             <div id="detectorParams"></div>
             <label class="file-btn small" id="detFileLabel" hidden>Carregar curva<input id="detectorFile" type="file" accept=".csv,.txt,.dat"></label>
           </div>
@@ -140,7 +149,8 @@
               <div class="axis-toggle" aria-label="Variável do eixo espectral">
                 <button class="active" data-axis="lambda">λ</button><button data-axis="nu">ν</button>
               </div>
-              <div class="legend"><span class="dot spectrum"></span><span id="spectrumLegend">Fλ</span> <span class="dot measured"></span>Fração medida</div>
+              <button class="reference-toggle" id="referenceToggle" type="button" aria-pressed="true">Ocultar referência</button>
+              <div class="legend"><span class="dot spectrum"></span><span id="spectrumLegend">Fλ</span> <span id="referenceLegendItem"><span class="dot reference"></span><span id="referenceLegend">Referência AB · 3631 Jy</span></span> <span class="dot measured"></span>Fração medida</div>
             </div>
           </div>
           <div class="chart-wrap spectrum-chart"><canvas id="spectrumChart"></canvas><div id="tooltip" hidden></div></div>
@@ -172,35 +182,31 @@
         </section>
         </section>
 
-        <article class="equation-card">
-          <button id="equationToggle" aria-expanded="true"><span>Como este número foi calculado?</span><span>⌃</span></button>
-          <div id="equationBody">
-            <div class="equation">⟨f<sub>ν</sub>⟩ = <span class="fraction"><span>∫ f<sub>λ</sub>(λ) S(λ) λ dλ</span><span>c ∫ S(λ) dλ/λ</span></span><span class="arrow">→</span>m<sub>AB</sub> = −2,5 log<sub>10</sub> <span class="fraction"><span>⟨f<sub>ν</sub>⟩</span><span>3631 Jy</span></span></div>
-            <p>S(λ) é o produto das transmissões ativas. Esta forma corresponde a um detector que conta fótons.</p>
-          </div>
-        </article>
-
-        <article class="experiment">
-          <div><span class="bulb">✦</span><div><strong>Pergunta para investigar</strong><p id="questionText">Mantenha a largura do filtro e mova-o do azul para o vermelho. A magnitude sempre aumenta?</p></div></div>
-          <button id="newQuestion">Outra pergunta</button>
-        </article>
       </section>
 
       <aside class="metrics-sidebar" aria-label="Resultados fotométricos">
         <div class="sidebar-heading"><span>RESULTADOS</span><strong>Fotometria sintética</strong></div>
         <article class="magnitude-card">
           <p>MAGNITUDE SINTÉTICA</p>
-          <div><strong id="magnitude">—</strong><span>mag<sub>AB</sub></span></div>
+          <div><strong id="magnitude">—</strong><span id="magnitudeUnit">mag<sub>AB</sub></span></div>
           <small id="magNote">Calculada com resposta ponderada por fótons</small>
+          <div class="metric-calculation magnitude-calculation">
+            <strong>Como foi calculado</strong>
+            <div class="calculation-body">
+              <div class="display-equation"><span>⟨f<sub>ν</sub>⟩</span><span>=</span><span class="math-fraction"><span><i>∫</i> f<sub>λ</sub>(λ) S(λ) λ dλ</span><span>c <i>∫</i> S(λ) dλ/λ</span></span></div>
+              <div class="display-equation" id="magnitudeEquation"><span>m<sub>AB</sub></span><span>=</span><span>−2,5 log<sub>10</sub></span><span class="math-fraction"><span>⟨f<sub>ν</sub>⟩</span><span>3631 Jy</span></span></div>
+              <p id="magnitudeExplanation">A referência AB possui f<sub>ν</sub> constante de 3631 Jy.</p>
+            </div>
+          </div>
         </article>
-        <article class="metric"><span id="effectiveLabel">λ efetivo</span><strong id="effectiveWave">—</strong><small id="effectiveUnit">nm</small></article>
-        <article class="metric"><span>Largura equivalente</span><strong id="equivWidth">—</strong><small id="equivWidthUnit">nm</small></article>
-        <article class="metric"><span>Fν médio</span><strong id="meanFnu">—</strong><small>Jy</small></article>
+        <article class="metric"><span id="effectiveLabel">λ efetivo</span><strong id="effectiveWave">—</strong><small id="effectiveUnit">nm</small><details class="metric-calculation"><summary>Como foi calculado</summary><div class="calculation-body"><div class="display-equation" id="effectiveEquation"><span>λ<sub>ef</sub></span><span>=</span><span class="math-fraction"><span><i>∫</i> λ W(λ) dλ</span><span><i>∫</i> W(λ) dλ</span></span></div><p>W(λ) = f<sub>λ</sub>(λ) S(λ) λ é o peso dos fótons detectados.</p></div></details></article>
+        <article class="metric"><span>Largura equivalente</span><strong id="equivWidth">—</strong><small id="equivWidthUnit">nm</small><details class="metric-calculation"><summary>Como foi calculado</summary><div class="calculation-body"><div class="display-equation" id="equivEquation"><span>W<sub>eq</sub></span><span>=</span><span class="math-fraction"><span><i>∫</i> S(λ) dλ</span><span>máx[S(λ)]</span></span></div><p>Largura de uma banda retangular com a mesma área e transmissão máxima.</p></div></details></article>
+        <article class="metric"><span>Fν médio</span><strong id="meanFnu">—</strong><small>Jy</small><details class="metric-calculation"><summary>Como foi calculado</summary><div class="calculation-body"><div class="display-equation"><span>⟨f<sub>ν</sub>⟩</span><span>=</span><span class="math-fraction"><span><i>∫</i> f<sub>λ</sub>(λ) S(λ) λ dλ</span><span>c <i>∫</i> S(λ) dλ/λ</span></span></div><p>S(λ) é o produto das transmissões ativas; o resultado é convertido para jansky.</p></div></details></article>
         <p class="sidebar-note">Os valores acompanham a fonte e o produto S(λ) mostrados ao centro.</p>
       </aside>
     </section>
   </main>
-  <footer><span>Todos os cálculos são feitos localmente no navegador.</span><span id="footerStatus">Amostragem: 1 nm · 200–1200 nm</span></footer>
+  <footer><span>Todos os cálculos são feitos localmente no navegador.</span><span id="footerStatus">Amostragem: 1 nm · 100–3000 nm</span></footer>
   <script src="app.js"></script>
 </body>
 </html>

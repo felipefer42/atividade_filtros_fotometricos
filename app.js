@@ -2,10 +2,12 @@
 
 const $ = id => document.getElementById(id);
 const C = {c: 299792458, h: 6.62607015e-34, k: 1.380649e-23, pc: 3.085677581491367e16, rsun: 6.957e8, jy: 1e-26};
-const grid = Array.from({length: 1001}, (_, i) => 200 + i);
+const GRID_MIN=100,GRID_MAX=3000;
+const grid = Array.from({length: GRID_MAX-GRID_MIN+1}, (_, i) => GRID_MIN+i);
 const state = {
-  mode:"components", source:"blackbody", axisMode:"lambda", spectrum:null, spectra:[], activeSpectrum:-1,
-  filters:[], activeFilter:-1, files:{}, realBand:null,
+  mode:"components", source:"blackbody", axisMode:"lambda", photometricSystem:"AB", showReference:true, vegaSpectrum:null, spectrum:null, spectra:[], activeSpectrum:-1,
+  filters:[], activeFilter:-1, files:{}, fileNames:{}, realBand:null,
+  xMin:200,xMax:1200,
   params:{shape:"rect",center:550,width:100,peak:1,top:60,sigma:45},
   componentParams:{
     atmosphere:{shape:"atmospheric",center:700,width:600,top:400,peak:.88},
@@ -19,13 +21,6 @@ const stages = [
   ["Agora, a óptica","Compare a magnitude antes e depois das perdas nos espelhos e lentes."],
   ["Fótons viram elétrons","Ative a eficiência quântica e observe como ela muda a resposta total."],
   ["Encontre o mundo real","Use o espectro e as passbands Gaia. A curva Gaia já representa todo o sistema."]
-];
-const questions = [
-  "Mantenha a largura do filtro e mova-o do azul para o vermelho. A magnitude sempre aumenta?",
-  "Dois filtros com a mesma largura equivalente necessariamente produzem a mesma magnitude?",
-  "Reduzir toda a transmissão pela metade altera a magnitude sintética? Por quê?",
-  "Qual componente desloca mais o comprimento de onda efetivo do sistema?",
-  "Uma estrela mais quente fica mais brilhante em todos os filtros na mesma proporção?"
 ];
 const ABSORPTION_LINES = [
   {nm:393.4,strength:.85,label:"Ca K"},{nm:396.8,strength:.75,label:"Ca H"},
@@ -50,6 +45,9 @@ function blackbody(){
 function flatFnu(){
   const fnu=3631*C.jy;
   return grid.map(nm=>fnu*C.c/Math.pow(nm*1e-9,2)*1e-9);
+}
+function referenceFlux(){
+  return state.photometricSystem==="Vega"?grid.map(x=>interp(state.vegaSpectrum,x)):flatFnu();
 }
 function absorptionBlackbody(){
   const continuum=blackbody(),depth=+$("lineDepth").value/100;
@@ -111,6 +109,10 @@ function calculate(){
   const num=trapz(grid.map((l,i)=>flux[i]*response[i]*l*1e-9));
   const den=trapz(grid.map((l,i)=>response[i]/l));
   const fnu=num/(C.c*den),jy=fnu/C.jy,mag=-2.5*Math.log10(jy/3631);
+  const reference=referenceFlux();
+  const referenceNum=trapz(grid.map((l,i)=>reference[i]*response[i]*l*1e-9));
+  const referenceFnu=referenceNum/(C.c*den);
+  const displayedMagnitude=state.photometricSystem==="Vega"?-2.5*Math.log10(fnu/referenceFnu):mag;
   const rInt=trapz(response);
   const photonWeight=grid.map((l,i)=>flux[i]*response[i]*l);
   const photonInt=trapz(photonWeight);
@@ -118,19 +120,31 @@ function calculate(){
   const nuGrid=grid.map(l=>C.c*1e-3/l);
   const nuEff=photonInt?trapz(grid.map((_,i)=>nuGrid[i]*photonWeight[i]))/photonInt:NaN;
   const maxR=Math.max(...response),eqLambda=maxR?rInt/maxR:0,eqNu=maxR?Math.abs(trapz(response,nuGrid))/maxR:0;
-  $("magnitude").textContent=Number.isFinite(mag)?(Math.abs(mag)<5e-4?0:mag).toFixed(3):"—";
+  $("magnitude").textContent=Number.isFinite(displayedMagnitude)?(Math.abs(displayedMagnitude)<5e-4?0:displayedMagnitude).toFixed(3):"—";
+  $("magnitudeUnit").innerHTML=state.photometricSystem==="Vega"?"mag<sub>Vega</sub>":"mag<sub>AB</sub>";
+  $("magnitudeEquation").innerHTML=state.photometricSystem==="Vega"
+    ?'<span>m<sub>Vega</sub></span><span>=</span><span>−2,5 log<sub>10</sub></span><span class="math-fraction"><span>⟨f<sub>ν</sub>⟩</span><span>⟨f<sub>ν,Vega</sub>⟩</span></span>'
+    :'<span>m<sub>AB</sub></span><span>=</span><span>−2,5 log<sub>10</sub></span><span class="math-fraction"><span>⟨f<sub>ν</sub>⟩</span><span>3631 Jy</span></span>';
+  $("magnitudeExplanation").innerHTML=state.photometricSystem==="Vega"?"O fluxo de referência é o espectro CALSPEC de Vega integrado pela mesma resposta S(λ).":"A referência AB possui f<sub>ν</sub> constante de 3631 Jy.";
+  $("referenceLegend").textContent=state.photometricSystem==="Vega"?"Vega (CALSPEC)":"Referência AB · 3631 Jy";
   $("meanFnu").textContent=Number.isFinite(jy)?formatSci(jy):"—";
   $("effectiveWave").textContent=Number.isFinite(lambdaEff)?(state.axisMode==="lambda"?lambdaEff:nuEff).toFixed(1):"—";
   $("effectiveLabel").textContent=state.axisMode==="lambda"?"λ efetivo":"ν efetiva";
   $("effectiveUnit").textContent=state.axisMode==="lambda"?"nm":"THz";
+  $("effectiveEquation").innerHTML=state.axisMode==="lambda"
+    ?'<span>λ<sub>ef</sub></span><span>=</span><span class="math-fraction"><span><i>∫</i> λ W(λ) dλ</span><span><i>∫</i> W(λ) dλ</span></span>'
+    :'<span>ν<sub>ef</sub></span><span>=</span><span class="math-fraction"><span><i>∫</i> ν(λ) W(λ) dλ</span><span><i>∫</i> W(λ) dλ</span></span>';
   $("equivWidth").textContent=(state.axisMode==="lambda"?eqLambda:eqNu).toFixed(1);
   $("equivWidthUnit").textContent=state.axisMode==="lambda"?"nm":"THz";
+  $("equivEquation").innerHTML=state.axisMode==="lambda"
+    ?'<span>W<sub>eq</sub></span><span>=</span><span class="math-fraction"><span><i>∫</i> S(λ) dλ</span><span>máx[S(λ)]</span></span>'
+    :'<span>W<sub>eq</sub></span><span>=</span><span class="math-fraction"><span>|<i>∫</i> S(ν) dν|</span><span>máx[S(ν)]</span></span>';
   $("plotSubtitle").textContent=state.source==="blackbody"?`Corpo negro · ${(+$("temperature").value).toLocaleString("pt-BR")} K`:state.source==="absorption"?`Corpo negro com linhas idealizadas · ${(+$("temperature").value).toLocaleString("pt-BR")} K`:state.source==="flatfnu"?"Fν constante · 3631 Jy":(state.spectra[state.activeSpectrum]?.name||"Espectro real");
   const spectralVariable=state.axisMode==="lambda"?"λ":"ν";
   $("filterPlotLabel").textContent=state.realBand?`Gaia ${state.realBand} · resposta combinada`:shapeName(state.params.shape);
-  $("atmospherePlotLabel").textContent=$("atmosphereEnabled").checked?`${componentShapeName(state.componentParams.atmosphere.shape)} · incluída em S(${spectralVariable})`:`Não incluída em S(${spectralVariable})`;
-  $("instrumentPlotLabel").textContent=$("instrumentEnabled").checked?`${componentShapeName(state.componentParams.instrument.shape)} · incluído em S(${spectralVariable})`:`Não incluído em S(${spectralVariable})`;
-  $("detectorPlotLabel").textContent=$("detectorEnabled").checked?`${componentShapeName(state.componentParams.detector.shape)} · incluída em S(${spectralVariable})`:`Não incluída em S(${spectralVariable})`;
+  $("atmospherePlotLabel").textContent=$("atmosphereEnabled").checked?`${state.fileNames.atmosphere||componentShapeName(state.componentParams.atmosphere.shape)} · incluída em S(${spectralVariable})`:`Não incluída em S(${spectralVariable})`;
+  $("instrumentPlotLabel").textContent=$("instrumentEnabled").checked?`${state.fileNames.instrument||componentShapeName(state.componentParams.instrument.shape)} · incluído em S(${spectralVariable})`:`Não incluído em S(${spectralVariable})`;
+  $("detectorPlotLabel").textContent=$("detectorEnabled").checked?`${state.fileNames.detector||componentShapeName(state.componentParams.detector.shape)} · incluída em S(${spectralVariable})`:`Não incluída em S(${spectralVariable})`;
   document.querySelectorAll(".axis-label").forEach(label=>label.textContent=state.axisMode==="lambda"?"Comprimento de onda (nm)":"Frequência (THz)");
   $("spectrumLegend").textContent=state.axisMode==="lambda"?"Fλ":"Fν";
   $("filterPanelTitle").innerHTML=`Filtro: T(${spectralVariable})`;
@@ -152,10 +166,11 @@ function componentShapeName(s){return({atmospheric:"modelo atmosférico",smooth:
 
 function filterControls(){
   const p=state.params,s=p.shape;
-  let html=`<label>Comprimento central <output>${p.center} nm</output><input data-p="center" type="range" min="300" max="1050" step="5" value="${p.center}"></label>`;
+  if(s==="trapezoid")p.top=Math.min(p.top,Math.max(0,p.width-1));
+  let html=`<label>Comprimento central <output>${p.center} nm</output><input data-p="center" type="range" min="${GRID_MIN}" max="${GRID_MAX}" step="5" value="${p.center}"></label>`;
   if(s==="gaussian")html+=`<label>Desvio padrão <output>${p.sigma} nm</output><input data-p="sigma" type="range" min="5" max="200" step="5" value="${p.sigma}"></label>`;
-  else html+=`<label>Largura total <output>${p.width} nm</output><input data-p="width" type="range" min="10" max="500" step="10" value="${p.width}"></label>`;
-  if(s==="trapezoid")html+=`<label>Topo plano <output>${p.top} nm</output><input data-p="top" type="range" min="0" max="${p.width-10}" step="10" value="${Math.min(p.top,p.width-10)}"></label>`;
+  else html+=`<label>Largura total <output>${p.width} nm</output><input data-p="width" type="range" min="1" max="1000" step="1" value="${p.width}"></label>`;
+  if(s==="trapezoid")html+=`<label>Topo plano <output>${Math.min(p.top,Math.max(0,p.width-1))} nm</output><input data-p="top" type="range" min="0" max="${Math.max(0,p.width-1)}" step="1" value="${Math.min(p.top,Math.max(0,p.width-1))}"></label>`;
   html+=`<label>Transmissão máxima <output>${Math.round(p.peak*100)}%</output><input data-p="peak" type="range" min="5" max="100" step="5" value="${p.peak*100}"></label>`;
   $("filterParams").innerHTML=s==="file"?"":html;
   $("filterFileLabel").hidden=s!=="file";
@@ -167,7 +182,7 @@ function filterControls(){
     output.textContent=key==="peak"?`${Math.round(state.params[key]*100)}%`:`${state.params[key]} nm`;
     if(key==="width"&&state.params.shape==="trapezoid"){
       const topInput=document.querySelector('#filterParams input[data-p="top"]');
-      topInput.max=Math.max(0,state.params.width-10);
+      topInput.max=Math.max(0,state.params.width-1);
       if(state.params.top>+topInput.max){
         state.params.top=+topInput.max;
         topInput.value=state.params.top;
@@ -183,11 +198,11 @@ function componentControls(kind){
   const isGeometric=["rect","triangle","trapezoid"].includes(p.shape);
   let html="";
   if(isGeometric){
-    html+=`<label>Comprimento central <output>${p.center} nm</output><input data-p="center" type="range" min="300" max="1050" step="5" value="${p.center}"></label>`;
+    html+=`<label>Comprimento central <output>${p.center} nm</output><input data-p="center" type="range" min="${GRID_MIN}" max="${GRID_MAX}" step="5" value="${p.center}"></label>`;
     html+=`<label>Largura total <output>${p.width} nm</output><input data-p="width" type="range" min="10" max="900" step="10" value="${p.width}"></label>`;
     if(p.shape==="trapezoid")html+=`<label>Topo plano <output>${p.top} nm</output><input data-p="top" type="range" min="0" max="${Math.max(0,p.width-10)}" step="10" value="${Math.min(p.top,p.width-10)}"></label>`;
   }else if(p.shape==="smooth"){
-    html+=`<label>Centro de máxima eficiência <output>${p.center} nm</output><input data-p="center" type="range" min="350" max="1000" step="10" value="${p.center}"></label>`;
+    html+=`<label>Centro de máxima eficiência <output>${p.center} nm</output><input data-p="center" type="range" min="${GRID_MIN}" max="${GRID_MAX}" step="10" value="${p.center}"></label>`;
   }
   const peakLabel=kind==="atmosphere"?"Transmissão máxima":kind==="detector"?"Eficiência máxima":"Eficiência máxima";
   html+=`<label>${peakLabel} <output>${Math.round(p.peak*100)}%</output><input data-p="peak" type="range" min="5" max="100" step="1" value="${p.peak*100}"></label>`;
@@ -268,9 +283,22 @@ function bindMultipleFiles(id,kind){
 }
 function bindComponentFile(id,kind){
   $(id).addEventListener("change",async e=>{
-    try{state.files[kind]=await fileData(e.target.files[0],kind);calculate()}
+    try{state.files[kind]=await fileData(e.target.files[0],kind);state.fileNames[kind]=e.target.files[0].name;calculate()}
     catch(err){alert("Não foi possível ler o arquivo: "+err.message)}
   });
+}
+async function loadExampleCurve(kind,url,name){
+  try{
+    state.files[kind]=parseTwoColumns(await loadText(url),1,true);
+    state.fileNames[kind]=name;
+    state.componentParams[kind].shape="file";
+    $(`${kind}Shape`).value="file";
+    $(kind==="atmosphere"?"atmoFileLabel":kind==="instrument"?"instFileLabel":"detFileLabel").hidden=false;
+    $(`${kind}Enabled`).checked=true;
+    componentControls(kind);calculate();
+  }catch{
+    alert("Abra a atividade por um servidor local para usar a curva de exemplo.");
+  }
 }
 
 function setMode(mode){
@@ -291,17 +319,20 @@ function setMode(mode){
   if(isReal&&!state.realBand)document.querySelector('[data-gaia="G"]').click();
 }
 function reset(){
-  state.mode="components";state.source="blackbody";state.axisMode="lambda";state.spectrum=null;state.spectra=[];state.activeSpectrum=-1;state.filters=[];state.activeFilter=-1;state.files={};state.realBand=null;state.params={shape:"rect",center:550,width:100,peak:1,top:60,sigma:45};
+  state.mode="components";state.source="blackbody";state.axisMode="lambda";state.photometricSystem="AB";state.showReference=true;state.xMin=200;state.xMax=1200;state.spectrum=null;state.spectra=[];state.activeSpectrum=-1;state.filters=[];state.activeFilter=-1;state.files={};state.fileNames={};state.realBand=null;state.params={shape:"rect",center:550,width:100,peak:1,top:60,sigma:45};
   state.componentParams={
     atmosphere:{shape:"atmospheric",center:700,width:600,top:400,peak:.88},
     instrument:{shape:"smooth",center:650,width:700,top:500,peak:.82},
     detector:{shape:"ccd",center:700,width:600,top:400,peak:.90}
   };
   $("temperature").value=5800;$("radius").value=1;$("distance").value=10;$("lineDepth").value=55;$("lineWidth").value=4;$("filterShape").value="rect";
+  $("axisMin").value=200;$("axisMax").value=1200;
   $("atmosphereShape").value="atmospheric";$("instrumentShape").value="smooth";$("detectorShape").value="ccd";
   ["atmosphereEnabled","instrumentEnabled","detectorEnabled"].forEach(id=>$(id).checked=false);
   document.querySelectorAll(".source-tab").forEach(b=>b.classList.toggle("active",b.dataset.source==="blackbody"));
   document.querySelectorAll("[data-axis]").forEach(b=>b.classList.toggle("active",b.dataset.axis==="lambda"));
+  document.querySelectorAll("[data-photometric-system]").forEach(b=>b.classList.toggle("active",b.dataset.photometricSystem==="AB"));
+  $("referenceToggle").textContent="Ocultar referência";$("referenceToggle").setAttribute("aria-pressed","true");$("referenceLegendItem").hidden=false;
   $("blackbodyControls").hidden=false;$("absorptionControls").hidden=true;$("fileControls").hidden=true;updateCollectionUI("spectrum");updateCollectionUI("filter");filterControls();
   ["atmosphere","instrument","detector"].forEach(componentControls);setMode("components");
 }
@@ -312,18 +343,32 @@ function setupCanvas(id){
   const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
   return {canvas,rect,ctx,W:rect.width,H:rect.height};
 }
-function axes(ctx,W,H,p,rightLabels=true){
-  const pw=W-p.l-p.r,ph=H-p.t-p.b,nuMin=C.c*1e-3/1200,nuMax=C.c*1e-3/200;
-  const x=l=>state.axisMode==="lambda"?p.l+(l-200)/1000*pw:p.l+(nuMax-(C.c*1e-3/l))/(nuMax-nuMin)*pw;
+function axes(ctx,W,H,p,rightLabels=true,yMax=1){
+  const pw=W-p.l-p.r,ph=H-p.t-p.b,nuMin=C.c*1e-3/state.xMax,nuMax=C.c*1e-3/state.xMin;
+  const x=l=>state.axisMode==="lambda"?p.l+(l-state.xMin)/(state.xMax-state.xMin)*pw:p.l+(nuMax-(C.c*1e-3/l))/(nuMax-nuMin)*pw;
   ctx.font="10px system-ui";ctx.strokeStyle="#e6e9ed";ctx.fillStyle="#748093";ctx.lineWidth=1;
-  for(let i=0;i<=4;i++){const y=p.t+i*ph/4;ctx.beginPath();ctx.moveTo(p.l,y);ctx.lineTo(W-p.r,y);ctx.stroke();if(rightLabels)ctx.fillText((1-i/4).toFixed(2),W-p.r+6,y+3)}
-  const ticks=state.axisMode==="lambda"?[200,400,600,800,1000,1200].map(v=>({v,label:v,x:x(v)})):[1500,1250,1000,750,500,250].map(v=>({v,label:v,x:p.l+clamp((nuMax-v)/(nuMax-nuMin))*pw}));
+  for(let i=0;i<=4;i++){const y=p.t+i*ph/4;ctx.beginPath();ctx.moveTo(p.l,y);ctx.lineTo(W-p.r,y);ctx.stroke();if(rightLabels)ctx.fillText((yMax*(1-i/4)).toFixed(2),W-p.r+6,y+3)}
+  const ticks=Array.from({length:6},(_,i)=>{
+    const fraction=i/5;
+    if(state.axisMode==="lambda"){
+      const v=state.xMin+(state.xMax-state.xMin)*fraction;
+      return {v,label:Math.round(v),x:p.l+fraction*pw};
+    }
+    const v=nuMax-(nuMax-nuMin)*fraction;
+    return {v,label:Math.round(v),x:p.l+fraction*pw};
+  });
   ticks.forEach(t=>{ctx.beginPath();ctx.moveTo(t.x,p.t);ctx.lineTo(t.x,H-p.b);ctx.stroke();ctx.fillText(t.label,t.x-11,H-9)});
   return {pw,ph,x,nuMin,nuMax};
 }
 function strokeCurve(ctx,values,x,y,color,width=2,alpha=1){
   ctx.save();ctx.strokeStyle=color;ctx.lineWidth=width;ctx.globalAlpha=alpha;ctx.beginPath();
   values.forEach((v,i)=>i?ctx.lineTo(x(grid[i]),y(v)):ctx.moveTo(x(grid[i]),y(v)));ctx.stroke();ctx.restore();
+}
+function withPlotClip(ctx,p,W,H,draw){
+  ctx.save();ctx.beginPath();ctx.rect(p.l,p.t,W-p.l-p.r,H-p.t-p.b);ctx.clip();draw();ctx.restore();
+}
+function visibleValues(values){
+  return values.filter((value,i)=>grid[i]>=state.xMin&&grid[i]<=state.xMax&&Number.isFinite(value));
 }
 function displayFlux(flux){
   if(state.axisMode==="lambda")return flux;
@@ -353,17 +398,17 @@ function wavelengthRgb(nm){
   return [r*edge,g*edge,b*edge];
 }
 function sampleRegular(values,nm){
-  const position=clamp(nm-200,0,grid.length-1),i=Math.floor(position),t=position-i;
+  const position=clamp(nm-GRID_MIN,0,grid.length-1),i=Math.floor(position),t=position-i;
   return values[i]+((values[Math.min(i+1,values.length-1)]-values[i])*t);
 }
 function drawSpectralStrip(id,flux,response,transmitted=false){
   const {ctx,W,H}=setupCanvas(id),p={l:57,r:34},pw=W-p.l-p.r;
-  const shownFlux=displayFlux(flux),maximum=Math.max(...shownFlux.filter(v=>Number.isFinite(v)&&v>0),1e-99);
-  const nuMin=C.c*1e-3/1200,nuMax=C.c*1e-3/200;
+  const shownFlux=displayFlux(flux),maximum=Math.max(...visibleValues(shownFlux).filter(v=>v>0),1e-99);
+  const nuMin=C.c*1e-3/state.xMax,nuMax=C.c*1e-3/state.xMin;
   ctx.fillStyle="#fff";ctx.fillRect(0,0,W,H);
   for(let px=Math.floor(p.l);px<=Math.ceil(W-p.r);px++){
     const fraction=clamp((px-p.l)/pw);
-    const nm=state.axisMode==="lambda"?200+1000*fraction:C.c*1e-3/(nuMax-(nuMax-nuMin)*fraction);
+    const nm=state.axisMode==="lambda"?state.xMin+(state.xMax-state.xMin)*fraction:C.c*1e-3/(nuMax-(nuMax-nuMin)*fraction);
     const throughput=transmitted?sampleRegular(response,nm):1;
     const intensity=clamp(sampleRegular(shownFlux,nm)/maximum*throughput);
     const color=wavelengthRgb(nm);
@@ -379,20 +424,24 @@ function drawSpectralStrip(id,flux,response,transmitted=false){
 function drawSpectrumChart(flux,response){
   const {canvas,rect,ctx,W,H}=setupCanvas("spectrumChart"),p={l:57,r:34,t:14,b:31};
   const rawCurves=state.source==="file"&&state.spectra.length?state.spectra.map(s=>grid.map(x=>interp(s.data,x))):[flux];
-  const curves=rawCurves.map(displayFlux),activeFlux=displayFlux(flux);
-  const fmax=Math.max(...curves.flat().filter(v=>Number.isFinite(v)&&v>0),1e-99),ymax=fmax*1.05;
+  const curves=rawCurves.map(displayFlux),activeFlux=displayFlux(flux),reference=displayFlux(referenceFlux());
+  const visibleReference=state.showReference?visibleValues(reference).filter(v=>v>0):[];
+  const fmax=Math.max(...curves.flatMap(visibleValues),...visibleReference,1e-99),ymax=fmax*1.05;
   const {pw,ph,x,nuMin,nuMax}=axes(ctx,W,H,p,false);
   const y=f=>p.t+ph-clamp(f/ymax)*ph;
   const measuredFlux=activeFlux.map((value,i)=>value*response[i]);
-  ctx.fillStyle="rgba(242,139,69,.42)";
-  ctx.beginPath();ctx.moveTo(x(grid[0]),p.t+ph);
-  measuredFlux.forEach((value,i)=>ctx.lineTo(x(grid[i]),y(value)));
-  ctx.lineTo(x(grid.at(-1)),p.t+ph);ctx.closePath();ctx.fill();
-  strokeCurve(ctx,measuredFlux,x,y,"#f28b45",1.2,.9);
-  curves.forEach((curve,i)=>strokeCurve(ctx,curve,x,y,i===state.activeSpectrum||curves.length===1?"#2156d9":"#9cabc3",i===state.activeSpectrum||curves.length===1?2.2:1.2,i===state.activeSpectrum||curves.length===1?1:.6));
+  withPlotClip(ctx,p,W,H,()=>{
+    ctx.fillStyle="rgba(242,139,69,.42)";
+    ctx.beginPath();ctx.moveTo(x(grid[0]),p.t+ph);
+    measuredFlux.forEach((value,i)=>ctx.lineTo(x(grid[i]),y(value)));
+    ctx.lineTo(x(grid.at(-1)),p.t+ph);ctx.closePath();ctx.fill();
+    strokeCurve(ctx,measuredFlux,x,y,"#f28b45",1.2,.9);
+    curves.forEach((curve,i)=>strokeCurve(ctx,curve,x,y,i===state.activeSpectrum||curves.length===1?"#2156d9":"#9cabc3",i===state.activeSpectrum||curves.length===1?2.2:1.2,i===state.activeSpectrum||curves.length===1?1:.6));
+    if(state.showReference)strokeCurve(ctx,reference,x,y,"#06aebd",1.8,.9);
+  });
   if(state.source==="absorption"){
     ctx.save();ctx.font="9px system-ui";ctx.fillStyle="#7b8795";ctx.strokeStyle="#aeb7c3";ctx.setLineDash([2,3]);
-    ABSORPTION_LINES.forEach(line=>{
+    ABSORPTION_LINES.filter(line=>line.nm>=state.xMin&&line.nm<=state.xMax).forEach(line=>{
       const xx=x(line.nm);ctx.beginPath();ctx.moveTo(xx,p.t);ctx.lineTo(xx,p.t+ph);ctx.stroke();
       ctx.save();ctx.translate(xx+3,p.t+12);ctx.rotate(-Math.PI/2);ctx.fillText(line.label,0,0);ctx.restore();
     });
@@ -403,9 +452,9 @@ function drawSpectrumChart(flux,response){
     const r=canvas.getBoundingClientRect(),fraction=(e.clientX-r.left-p.l)/pw;
     if(fraction<0||fraction>1)return $("tooltip").hidden=true;
     const nu=nuMax-fraction*(nuMax-nuMin);
-    const l=Math.round(state.axisMode==="lambda"?200+fraction*1000:C.c*1e-3/nu);
-    if(l<200||l>1200)return $("tooltip").hidden=true;
-    const i=l-200,t=$("tooltip"),coordinate=state.axisMode==="lambda"?`${l} nm`:`${(C.c*1e-3/l).toFixed(1)} THz`;
+    const l=Math.round(state.axisMode==="lambda"?state.xMin+fraction*(state.xMax-state.xMin):C.c*1e-3/nu);
+    if(l<state.xMin||l>state.xMax)return $("tooltip").hidden=true;
+    const i=l-GRID_MIN,t=$("tooltip"),coordinate=state.axisMode==="lambda"?`${l} nm`:`${(C.c*1e-3/l).toFixed(1)} THz`;
     t.hidden=false;t.style.left=`${e.clientX-r.left+12}px`;t.style.top=`${Math.max(5,e.clientY-r.top-30)}px`;
     t.innerHTML=`${coordinate}<br>${state.axisMode==="lambda"?"Fλ":"Fν"} ${formatSci(activeFlux[i])}${state.axisMode==="nu"?" Jy":""}<br>${state.axisMode==="lambda"?"S(λ)":"S(ν)"} ${response[i].toFixed(3)}`;
   };
@@ -413,11 +462,12 @@ function drawSpectrumChart(flux,response){
 }
 function drawTransmissionChart(id,curves,color,active=0,fill=false){
   const {ctx,W,H}=setupCanvas(id),p={l:57,r:34,t:10,b:28};
-  const {ph,x}=axes(ctx,W,H,p,true),max=Math.max(1,...curves.flat()),y=v=>p.t+ph-clamp(v/max)*ph;
-  curves.forEach((curve,i)=>{
-    if(fill&&i===active){ctx.save();ctx.globalAlpha=.13;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x(200),y(0));curve.forEach((v,j)=>ctx.lineTo(x(grid[j]),y(v)));ctx.lineTo(x(1200),y(0));ctx.fill();ctx.restore()}
+  const visibleMax=Math.max(...curves.flatMap(visibleValues),0),max=visibleMax>0?visibleMax:1;
+  const {ph,x}=axes(ctx,W,H,p,true,max),y=v=>p.t+ph-clamp(v/max)*ph;
+  withPlotClip(ctx,p,W,H,()=>curves.forEach((curve,i)=>{
+    if(fill&&i===active){ctx.save();ctx.globalAlpha=.13;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x(state.xMin),y(0));curve.forEach((v,j)=>ctx.lineTo(x(grid[j]),y(v)));ctx.lineTo(x(state.xMax),y(0));ctx.fill();ctx.restore()}
     strokeCurve(ctx,curve,x,y,i===active?color:"#aab3bf",i===active?2:1.2,i===active?1:.55);
-  });
+  }));
 }
 function drawCharts(flux,parts,response){
   drawSpectralStrip("sourceColorChart",flux,response,false);
@@ -445,6 +495,31 @@ document.querySelectorAll("[data-axis]").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("[data-axis]").forEach(x=>x.classList.toggle("active",x===b));
   calculate();
 });
+document.querySelectorAll("[data-photometric-system]").forEach(b=>b.onclick=()=>{
+  state.photometricSystem=b.dataset.photometricSystem;
+  document.querySelectorAll("[data-photometric-system]").forEach(x=>x.classList.toggle("active",x===b));
+  calculate();
+});
+$("referenceToggle").onclick=()=>{
+  state.showReference=!state.showReference;
+  $("referenceToggle").textContent=state.showReference?"Ocultar referência":"Mostrar referência";
+  $("referenceToggle").setAttribute("aria-pressed",String(state.showReference));
+  $("referenceLegendItem").hidden=!state.showReference;
+  calculate();
+};
+function updateAxisRange(){
+  let min=clamp(+$("axisMin").value,GRID_MIN,GRID_MAX-1);
+  let max=clamp(+$("axisMax").value,GRID_MIN+1,GRID_MAX);
+  if(min>=max){
+    if(document.activeElement===$("axisMin"))min=max-1;
+    else max=min+1;
+  }
+  state.xMin=min;state.xMax=max;
+  $("axisMin").value=min;$("axisMax").value=max;
+  calculate();
+}
+$("axisMin").addEventListener("change",updateAxisRange);
+$("axisMax").addEventListener("change",updateAxisRange);
 ["temperature","radius","distance","lineDepth","lineWidth"].forEach(id=>$(id).addEventListener("input",()=>{
   $("tempOut").textContent=(+$("temperature").value).toLocaleString("pt-BR")+" K";
   $("lineDepthOut").textContent=$("lineDepth").value+"%";$("lineWidthOut").textContent=$("lineWidth").value+" nm";calculate();
@@ -453,12 +528,16 @@ document.querySelectorAll("[data-axis]").forEach(b=>b.onclick=()=>{
 ["atmosphereShape","instrumentShape","detectorShape"].forEach(id=>$(id).onchange=e=>{
   const kind=id.replace("Shape","");
   state.componentParams[kind].shape=e.target.value;
+  state.fileNames[kind]="";
   $(kind==="atmosphere"?"atmoFileLabel":kind==="instrument"?"instFileLabel":"detFileLabel").hidden=e.target.value!=="file";
   componentControls(kind);calculate();
 });
 $("filterShape").onchange=e=>{state.realBand=null;state.params.shape=e.target.value;filterControls();calculate()};
 bindMultipleFiles("spectrumFile","spectrum");bindMultipleFiles("filterFile","filter");
 bindComponentFile("atmosphereFile","atmosphere");bindComponentFile("instrumentFile","instrument");bindComponentFile("detectorFile","detector");
+$("loadRubinAtmosphere").onclick=()=>loadExampleCurve("atmosphere","Curvas_Reais/Rubin/atmosfera_rubin_x1.2.csv","Rubin · atmosfera X = 1,2");
+$("loadRubinInstrument").onclick=()=>loadExampleCurve("instrument","Curvas_Reais/Rubin/instrumento_optico_rubin.csv","Rubin · 3 espelhos + 3 lentes");
+$("loadRubinDetector").onclick=()=>loadExampleCurve("detector","Curvas_Reais/Rubin/detector_lsstcam.csv","Rubin · detector LSSTCam");
 $("spectrumSelect").onchange=e=>activateCollection("spectrum",e.target.value);
 $("filterSelect").onchange=e=>activateCollection("filter",e.target.value);
 $("loadGaiaSpectrum").onclick=async()=>{try{
@@ -473,7 +552,6 @@ document.querySelectorAll("[data-gaia]").forEach(b=>b.onclick=async()=>{
     document.querySelectorAll("[data-gaia]").forEach(x=>x.classList.toggle("active",x===b));activateCollection("filter",index);
   }catch{alert("Abra a atividade por um servidor local para usar os atalhos Gaia.")}
 });
-$("equationToggle").onclick=()=>{const body=$("equationBody"),hide=!body.hidden;body.hidden=hide;$("equationToggle").setAttribute("aria-expanded",!hide);$("equationToggle").lastElementChild.textContent=hide?"⌄":"⌃"};
-$("newQuestion").onclick=()=>{let q;do{q=questions[Math.floor(Math.random()*questions.length)]}while(q===$("questionText").textContent);$("questionText").textContent=q};
 $("resetBtn").onclick=reset;window.addEventListener("resize",calculate);
 filterControls();["atmosphere","instrument","detector"].forEach(componentControls);setMode("components");
+loadText("Espectros/Vega/vega_calspec.csv").then(text=>{state.vegaSpectrum=parseTwoColumns(text,1,false);calculate()});

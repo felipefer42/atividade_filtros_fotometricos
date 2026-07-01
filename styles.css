@@ -13,3 +13,34 @@
 @media(max-width:760px){.plot-head{gap:8px}.plot-actions{align-items:flex-end;flex-direction:column;gap:6px}.legend{white-space:nowrap}}
 
 .spectral-strip-card{padding:11px 18px}.spectral-strip-card .plot-head h2{font-size:14px}.spectral-strip-card .plot-head p{font-size:10px}.spectral-strip{height:54px;margin-top:8px}.spectral-strip canvas{display:block;width:100%;height:100%;border-radius:6px}.transmitted-strip-card{border-color:#efc6a9}.total-plot #totalResponseTitle{font-size:15px}.mini-plot h2 sub,.total-plot h2 sub{font-size:.68em}
+
+/* A identificação do modo agora pertence ao fluxo de controles. */
+.workspace{padding-top:28px;grid-template-columns:330px minmax(0,1fr) 270px}
+.controls .mission{width:auto}
+
+/* Explicações de cálculo associadas a cada resultado. */
+.metric-calculation{border-top:1px solid var(--line);margin-top:12px;padding-top:9px}
+.magnitude-card .metric-calculation{border-color:#ffffff40}
+.metric-calculation summary{cursor:pointer;font-size:10px;font-weight:700;color:var(--blue);list-style-position:inside}
+.magnitude-card .metric-calculation summary{color:#fff}
+.calculation-body{padding-top:9px}
+.compact-equation{font:italic 12px/1.45 Georgia,serif;overflow-wrap:anywhere}
+.calculation-body p,.magnitude-card .calculation-body p{font-size:10px;line-height:1.4;letter-spacing:0;margin:7px 0 0;color:var(--muted)}
+.magnitude-card .calculation-body p{color:#dce7ff}
+.magnitude-calculation>strong{display:block;font-size:10px;color:#fff}
+.magnitude-calculation .compact-equation+.compact-equation{margin-top:7px}
+.display-equation{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;font:italic 13px/1.25 Georgia,serif;text-align:center;margin:3px 0 8px}
+.math-fraction{display:inline-flex;flex-direction:column;align-items:stretch;vertical-align:middle;max-width:100%}
+.math-fraction>span{padding:2px 5px}
+.math-fraction>span:first-child{border-bottom:1px solid currentColor}
+.display-equation i{font-size:1.65em;font-weight:400;line-height:.7;vertical-align:-.12em}
+.dot.reference{background:var(--cyan)}
+.calibration-selector{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:10px}
+.calibration-selector .axis-toggle{white-space:nowrap}
+.example-curve-btn{width:100%;border:1px solid #b9c8eb;background:#f2f6ff;color:var(--blue);border-radius:7px;padding:8px;margin-top:8px;font-size:10px;font-weight:700;cursor:pointer}
+.example-curve-btn:hover{background:#e8efff}
+.reference-toggle{border:1px solid var(--line);background:#fff;color:var(--blue);border-radius:7px;padding:5px 8px;font-size:10px;font-weight:700;white-space:nowrap;cursor:pointer}
+.reference-toggle[aria-pressed="false"]{background:#eef1f4;color:var(--muted)}
+
+@media(max-width:1150px){.workspace{grid-template-columns:280px minmax(0,1fr)}}
+@media(max-width:760px){.workspace{grid-template-columns:1fr;padding-top:18px}.brand{min-width:auto}.brand>div{display:none}.calibration-selector>span{display:none}.topbar{gap:12px}}
